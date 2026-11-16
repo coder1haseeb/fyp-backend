@@ -59,6 +59,7 @@ function rankProducts({ products, historyProducts = [], interactions = [], custo
   const customerEvents = interactions.filter(event => String(event.customer) === String(customerId) && WEIGHTS[event.interactionType]);
   const seen = new Map();
   const purchased = new Set();
+  const recentCartInterest = new Map();
   const profile = new Map();
   const now = Date.now();
 
@@ -70,6 +71,9 @@ function rankProducts({ products, historyProducts = [], interactions = [], custo
     if (catalogue[position].category?.trim()) categories.add(catalogue[position].category.trim().toLowerCase());
     const ageDays = Math.max(0, (now - new Date(event.createdAt).getTime()) / 86400000);
     const weight = WEIGHTS[event.interactionType] * Math.exp(-ageDays / 45);
+    if (event.interactionType === 'add_to_cart' && ageDays <= 7) {
+      recentCartInterest.set(id, (recentCartInterest.get(id) || 0) + Math.exp(-ageDays / 7));
+    }
     seen.set(id, (seen.get(id) || 0) + weight);
     if (event.interactionType === 'purchase') purchased.add(id);
     for (const [word, value] of vectors[position]) profile.set(word, (profile.get(word) || 0) + value * weight);
@@ -131,8 +135,9 @@ function rankProducts({ products, historyProducts = [], interactions = [], custo
     const score = hasHistory
       ? 0.55 * content + 0.25 * collaborativeScore + 0.12 * popular + 0.05 * local + 0.03 * fresh
       : 0.65 * popular + 0.2 * local + 0.15 * fresh;
-    return { product, score, features };
-  }).sort((a, b) => b.score - a.score || String(a.product._id).localeCompare(String(b.product._id)))
+    return { product, score, features, recentCartInterest: recentCartInterest.get(id) || 0 };
+  }).sort((a, b) => Number(b.recentCartInterest > 0) - Number(a.recentCartInterest > 0) ||
+    b.recentCartInterest - a.recentCartInterest || b.score - a.score || String(a.product._id).localeCompare(String(b.product._id)))
     .slice(0, limit).map(candidate => withScores ? candidate : candidate.product);
 }
 

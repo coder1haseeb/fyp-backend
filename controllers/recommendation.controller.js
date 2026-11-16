@@ -20,6 +20,7 @@ const visibleCatalogue = async () => {
 const getRecommendations = async (req, res) => {
   try {
     const limit = Number(req.query.limit || 10);
+    const offset = Number(req.query.offset || 0);
     const since = new Date(Date.now() - 90 * 86400000);
     const [products, peerInteractions, ownInteractions, customer] = await Promise.all([
       visibleCatalogue(),
@@ -33,16 +34,16 @@ const getRecommendations = async (req, res) => {
     const historyIds = [...new Set(ownInteractions.filter(event => event.product).map(event => String(event.product)))];
     const historyProducts = historyIds.length ? await Product.find({ _id: { $in: historyIds } }).select('name category description').lean() : [];
     const candidates = rankProducts({ products, historyProducts, interactions, customerId: req.user.userId,
-      customerCity: customer?.city || '', limit: Math.max(limit, 30), withScores: true });
+      customerCity: customer?.city || '', limit: products.length, withScores: true });
     const ranking = rankWithLearnedModel(candidates);
-    const shown = ranking.candidates.slice(0, limit);
+    const shown = ranking.candidates.slice(offset, offset + limit);
     const requestId = crypto.randomUUID();
     try {
       if (shown.length) await RecommendationImpression.insertMany(shown.map((entry, position) => ({
         requestId,
         customer: req.user.userId,
         product: entry.product._id,
-        position,
+        position: offset + position,
         features: entry.features,
         baselineScore: entry.score,
         model: ranking.model,
@@ -52,6 +53,8 @@ const getRecommendations = async (req, res) => {
     }
     return success(res, 200, 'Recommendations retrieved', {
       products: shown.map(entry => entry.product), count: shown.length,
+      pagination: { offset, limit, total: ranking.candidates.length,
+        nextOffset: offset + shown.length, hasMore: offset + shown.length < ranking.candidates.length },
     });
   } catch (err) {
     console.error('Get recommendations error:', err);

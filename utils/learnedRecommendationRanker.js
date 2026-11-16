@@ -72,7 +72,8 @@ function rankWithLearnedModel(candidates) {
     return {
       model: 'lightgbm',
       candidates: candidates.map(candidate => ({ ...candidate, modelScore: score(model, candidate.features) }))
-        .sort((a, b) => b.modelScore - a.modelScore || b.score - a.score ||
+        .sort((a, b) => Number(b.recentCartInterest > 0) - Number(a.recentCartInterest > 0) ||
+          (b.recentCartInterest || 0) - (a.recentCartInterest || 0) || b.modelScore - a.modelScore || b.score - a.score ||
           String(a.product._id).localeCompare(String(b.product._id))),
     };
   } catch (err) {

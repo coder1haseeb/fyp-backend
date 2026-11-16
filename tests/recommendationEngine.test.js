@@ -9,6 +9,13 @@ const products = [
 ];
 const event = (customer, product, interactionType) => ({ customer, product, interactionType, createdAt: new Date() });
 
+test('recent personal cart additions outrank popular related alternatives', () => {
+  const interactions = [event('mine', 'soap', 'add_to_cart'), ...Array.from({ length: 30 }, () => event('peer', 'shampoo', 'purchase'))];
+  const ranked = rankProducts({ products, interactions, customerId: 'mine', withScores: true });
+  assert.equal(ranked[0].product._id, 'soap');
+  assert.ok(ranked[0].recentCartInterest > 0);
+});
+
 test('cold-start customers get available products ordered by popularity', () => {
   const ranked = rankProducts({ products, interactions: [event('peer', 'laptop', 'purchase')], customerId: 'new', limit: 3 });
   assert.equal(ranked[0]._id, 'laptop');

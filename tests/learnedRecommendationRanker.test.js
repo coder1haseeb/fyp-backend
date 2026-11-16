@@ -29,6 +29,8 @@ test('a validated LightGBM tree changes candidate order and an invalid model fal
     const learned = rankWithLearnedModel(candidates);
     assert.equal(learned.model, 'lightgbm');
     assert.equal(learned.candidates[0].product._id, 'b');
+    const personal = rankWithLearnedModel(candidates.map(candidate => ({ ...candidate, recentCartInterest: candidate.product._id === 'a' ? 1 : 0 })));
+    assert.equal(personal.candidates[0].product._id, 'a', 'recent personal cart interest must survive model reranking');
     fs.writeFileSync(filename, JSON.stringify({ feature_names: FEATURE_NAMES, tree_info: [] }));
     process.env.RECOMMENDER_MODEL_PATH = `${filename}.missing`;
     assert.equal(rankWithLearnedModel(candidates).model, 'hybrid');

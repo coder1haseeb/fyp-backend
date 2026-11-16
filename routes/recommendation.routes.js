@@ -13,7 +13,8 @@ router.use(auth, authorize('customer'));
 // Get recommendations
 router.get(
   '/',
-  [query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be 1-50')],
+  [query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be 1-50'),
+    query('offset').optional().isInt({ min: 0, max: 1000 }).withMessage('Invalid recommendation offset')],
   validate,
   recommendationController.getRecommendations
 );
