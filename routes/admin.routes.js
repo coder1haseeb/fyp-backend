@@ -8,12 +8,16 @@ const authorize = require('../middleware/authorize');
 const validate = require('../middleware/validate');
 const recommendationTraining = require('../utils/recommendationTraining');
 const adminRecommendation = require('../controllers/adminRecommendation.controller');
+const personalization = require('../controllers/adminPersonalization.controller');
 
 // All routes require super_admin auth
 router.use(auth, authorize('super_admin'));
 
 // Dashboard
 router.get('/dashboard', adminController.getDashboard);
+router.get('/recommendations/customers', [query('page').optional().isInt({ min: 1 }),
+  query('search').optional().isString().bail().isLength({ max: 160 })], validate, personalization.getOverview);
+router.get('/recommendations/customers/:customerId', [param('customerId').isMongoId()], validate, personalization.getCustomer);
 router.get('/recommendations/training', (req, res) => res.json({ success: true, data: recommendationTraining.status() }));
 router.get('/recommendations/insights', [
   query('page').optional().isInt({ min: 1 }),

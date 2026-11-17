@@ -1,12 +1,11 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const Product = require('../models/Product');
-const Customer = require('../models/Customer');
 const Business = require('../models/Business');
 const Interaction = require('../models/Interaction');
 const RecommendationImpression = require('../models/RecommendationImpression');
-const { rankProducts, similarProducts } = require('../utils/recommendationEngine');
-const { rankWithLearnedModel } = require('../utils/learnedRecommendationRanker');
+const { similarProducts } = require('../utils/recommendationEngine');
+const { getPersonalizedRanking } = require('../utils/personalizedRecommendations');
 const { success, error } = require('../utils/ApiResponse');
 
 const visibleCatalogue = async () => {
@@ -21,21 +20,7 @@ const getRecommendations = async (req, res) => {
   try {
     const limit = Number(req.query.limit || 10);
     const offset = Number(req.query.offset || 0);
-    const since = new Date(Date.now() - 90 * 86400000);
-    const [products, peerInteractions, ownInteractions, customer] = await Promise.all([
-      visibleCatalogue(),
-      Interaction.find({ customer: { $ne: req.user.userId }, createdAt: { $gte: since } })
-        .sort({ createdAt: -1 }).limit(5000).lean(),
-      Interaction.find({ customer: req.user.userId, createdAt: { $gte: since } })
-        .sort({ createdAt: -1 }).limit(1000).lean(),
-      Customer.findById(req.user.userId).select('city').lean(),
-    ]);
-    const interactions = [...ownInteractions, ...peerInteractions];
-    const historyIds = [...new Set(ownInteractions.filter(event => event.product).map(event => String(event.product)))];
-    const historyProducts = historyIds.length ? await Product.find({ _id: { $in: historyIds } }).select('name category description').lean() : [];
-    const candidates = rankProducts({ products, historyProducts, interactions, customerId: req.user.userId,
-      customerCity: customer?.city || '', limit: products.length, withScores: true });
-    const ranking = rankWithLearnedModel(candidates);
+    const ranking = await getPersonalizedRanking(req.user.userId);
     const shown = ranking.candidates.slice(offset, offset + limit);
     const requestId = crypto.randomUUID();
     try {
