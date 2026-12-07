@@ -9,10 +9,10 @@ const createNotification = require('../utils/createNotification');
 
 const LOW_RATING_THRESHOLD = 2;
 
-// An order qualifies when it was delivered, or it was paid and not cancelled.
+// An order qualifies only when it has been delivered.
 const qualifyingOrder = (customer, business) => ({
   customer, business,
-  $or: [{ status: 'delivered' }, { paymentStatus: 'paid', status: { $ne: 'cancelled' } }],
+  status: 'delivered',
 });
 
 const pageParams = (q) => {
@@ -75,8 +75,8 @@ const submitRating = async (req, res) => {
     }
     if (!order) {
       return error(res, 403, productId
-        ? 'You can rate a product after your order containing it is paid or delivered.'
-        : 'You can rate a store after you have a paid or delivered order from it.', 'NOT_ELIGIBLE');
+        ? 'You can rate a product after your order containing it is delivered.'
+        : 'You can rate a store after you have a delivered order from it.', 'NOT_ELIGIBLE');
     }
 
     const filter = { customer: customerId, business: businessId, product: productId || null };

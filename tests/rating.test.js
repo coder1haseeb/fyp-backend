@@ -20,11 +20,9 @@ function mockStore(t, store = { _id: BIZ, storeName: 'Shop', owner: OWNER, ratin
   t.mock.method(Business, 'findById', () => ({ select: async () => store }));
 }
 
-test('eligibility query: delivered, or paid and not cancelled', () => {
+test('eligibility query: delivered orders only', () => {
   const q = qualifyingOrder('c', 'b');
-  assert.deepEqual(q.$or, [{ status: 'delivered' }, { paymentStatus: 'paid', status: { $ne: 'cancelled' } }]);
-  assert.equal(q.customer, 'c');
-  assert.equal(q.business, 'b');
+  assert.deepEqual(q, { customer: 'c', business: 'b', status: 'delivered' });
 });
 
 test('blocks rating a store without a qualifying order', async t => {
