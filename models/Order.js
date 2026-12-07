@@ -67,6 +67,8 @@ const orderSchema = new mongoose.Schema(
     },
     notes: {
       type: String,
+      trim: true,
+      maxlength: 1000,
       default: '',
     },
     totalAmount: {
