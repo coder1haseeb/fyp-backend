@@ -38,6 +38,7 @@ const getRecommendations = async (req, res) => {
     }
     return success(res, 200, 'Recommendations retrieved', {
       products: shown.map(entry => entry.product), count: shown.length,
+      recommendationMode: ranking.ownInteractions.length ? 'personalized' : 'popular',
       pagination: { offset, limit, total: ranking.candidates.length,
         nextOffset: offset + shown.length, hasMore: offset + shown.length < ranking.candidates.length },
     });

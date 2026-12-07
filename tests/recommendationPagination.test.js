@@ -24,6 +24,7 @@ test('recommendations load beyond 50 in batches of 10 and stop at the final batc
     assert.equal(res.body.data.products.length, expected);
     ids.push(...res.body.data.products.map(product => product._id));
     assert.equal(res.body.data.pagination.total, 65);
+    assert.equal(res.body.data.recommendationMode, 'popular', 'customers without activity must get general suggestions');
     assert.equal(res.body.data.pagination.hasMore, index < 4);
     assert.equal(impressions.mock.calls[index].arguments[0][0].position, offset);
     offset = res.body.data.pagination.nextOffset;
