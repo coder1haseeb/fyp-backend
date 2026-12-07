@@ -4,6 +4,8 @@ const Payment = require('../models/Payment');
 const Cart = require('../models/Cart');
 const Product = require('../models/Product');
 const Business = require('../models/Business');
+const Return = require('../models/Return');
+const { deriveOrderStatusFromReturns, syncStaleDeliveredOrders } = require('../utils/orderReturnStatus');
 const { success, error } = require('../utils/ApiResponse');
 const createNotification = require('../utils/createNotification');
 const checkLowStockAndNotify = require('../utils/stockAlertChecker');
@@ -199,6 +201,8 @@ const getOrders = async (req, res) => {
     const customerId = req.user.userId;
     const skip = (page - 1) * limit;
 
+    await syncStaleDeliveredOrders({ customer: customerId });
+
     const query = { customer: customerId };
     if (status) query.status = status;
 
@@ -273,7 +277,17 @@ const getOrderById = async (req, res) => {
     if (!order || order.customer._id.toString() !== customerId) {
       return error(res, 404, 'Order not found', 'NOT_FOUND');
     }
-    const payment = await Payment.findOne({ order: order._id });
+    const [payment, orderReturns] = await Promise.all([
+      Payment.findOne({ order: order._id }),
+      Return.find({ order: order._id }).select('returnId status orderItem.productId').lean(),
+    ]);
+    if (order.status === 'delivered' && orderReturns.length) {
+      const derived = deriveOrderStatusFromReturns(orderReturns);
+      if (derived !== 'delivered') {
+        order.status = derived;
+        await Order.updateOne({ _id: order._id, status: 'delivered' }, { $set: { status: derived } });
+      }
+    }
     if (payment?.method === 'safepay' && payment.status === 'pending' && order.paymentStatus === 'pending') {
       try {
         if (await reconcileSafepayPayment({ ...payment.toObject(), order })) order.paymentStatus = 'paid';
@@ -283,7 +297,17 @@ const getOrderById = async (req, res) => {
     }
 
     res.set('Cache-Control', 'no-store');
-    return success(res, 200, 'Order retrieved', { ...order.toObject(), paymentId: payment?._id, proofStatus: payment?.proofStatus || 'none' });
+    return success(res, 200, 'Order retrieved', {
+      ...order.toObject(),
+      paymentId: payment?._id,
+      proofStatus: payment?.proofStatus || 'none',
+      returns: orderReturns.map((r) => ({
+        _id: r._id,
+        returnId: r.returnId,
+        status: r.status,
+        productId: r.orderItem?.productId,
+      })),
+    });
   } catch (err) {
     console.error('Get order by ID error:', err);
     return error(res, 500, 'Error retrieving order', 'GET_ORDER_ERROR');

@@ -3,6 +3,7 @@ const Product = require('../models/Product');
 const Order = require('../models/Order');
 const Payment = require('../models/Payment');
 const Return = require('../models/Return');
+const { deriveOrderStatusFromReturns, syncStaleDeliveredOrders } = require('../utils/orderReturnStatus');
 const { success, error } = require('../utils/ApiResponse');
 const createNotification = require('../utils/createNotification');
 const { parseStoreLocation } = require('../utils/storeLocation');
@@ -208,6 +209,8 @@ const getOrders = async (req, res) => {
     const { status, page = 1, limit = 10 } = req.query;
     const skip = (page - 1) * limit;
 
+    await syncStaleDeliveredOrders({ business: businessId });
+
     const query = { business: businessId };
     if (status) query.status = status;
 
@@ -367,6 +370,23 @@ const handleReturn = async (req, res) => {
     returnRequest.status = status;
     returnRequest.adminNote = adminNote;
     await returnRequest.save();
+
+    const order = await Order.findById(returnRequest.order);
+    if (order) {
+      let nextStatus;
+      if (status === 'approved') {
+        nextStatus = 'returned';
+      } else {
+        const allReturns = await Return.find({ order: order._id }).select('status').lean();
+        nextStatus = deriveOrderStatusFromReturns(allReturns);
+      }
+      if (order.status !== nextStatus) {
+        order.status = nextStatus;
+        order.timeline = order.timeline || [];
+        order.timeline.push({ status: nextStatus, timestamp: new Date() });
+        await order.save();
+      }
+    }
 
     // Notify customer
     await createNotification(

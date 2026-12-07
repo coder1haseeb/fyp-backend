@@ -39,12 +39,27 @@ router.get('/complaints', [
   query('page').optional().isInt({ min: 1 }),
   query('limit').optional().isInt({ min: 1, max: 50 }),
 ], validate, complaintController.adminList);
+router.get('/complaints/:complaintId', [param('complaintId').isMongoId()], validate, complaintController.getComplaintById);
 router.get('/complaints/:complaintId/images', [param('complaintId').isMongoId()], validate, complaintController.getImages);
 router.put('/complaints/:complaintId', [
   param('complaintId').isMongoId(),
   body('status').optional().isIn(Complaint.STATUSES),
   body('adminNote').optional().isString().isLength({ max: 2000 }),
 ], validate, complaintController.adminUpdate);
+router.post('/complaints/:complaintId/contact-business', [
+  param('complaintId').isMongoId(),
+  body('message').isString().bail().trim().isLength({ min: 3, max: 2000 }).withMessage('Message must be 3-2000 characters'),
+], validate, complaintController.contactBusiness);
+router.post('/complaints/:complaintId/messages', [
+  param('complaintId').isMongoId(),
+  body('message').isString().bail().trim().isLength({ min: 1, max: 2000 }).withMessage('Message must be 1-2000 characters'),
+], validate, complaintController.postChatMessage);
+router.post('/complaints/:complaintId/suspend-store', [
+  param('complaintId').isMongoId(),
+  body('reason').optional().isString().isLength({ max: 1000 }),
+  body('adminNote').optional().isString().isLength({ max: 2000 }),
+  body('markResolved').optional().isBoolean(),
+], validate, complaintController.suspendStoreFromComplaint);
 
 // Business management
 router.get(

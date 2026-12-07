@@ -7,6 +7,8 @@ const auth = require('../middleware/auth');
 const authorize = require('../middleware/authorize');
 const validate = require('../middleware/validate');
 const bankTransfer = require('../controllers/bankTransfer.controller');
+const Complaint = require('../models/Complaint');
+const complaintController = require('../controllers/complaint.controller');
 
 // All routes require business_admin auth
 router.use(auth, authorize('business_admin'));
@@ -72,7 +74,7 @@ router.get(
   [
     query('status')
       .optional()
-      .isIn(['pending', 'confirmed', 'processing', 'ready', 'delivered', 'cancelled'])
+      .isIn(['pending', 'confirmed', 'processing', 'ready', 'delivered', 'return_requested', 'returned', 'cancelled'])
       .withMessage('Invalid status'),
     query('page').optional().isInt({ min: 1 }).withMessage('Page must be positive'),
     query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be 1-50'),
@@ -127,6 +129,29 @@ router.put(
   ],
   validate,
   businessController.handleReturn
+);
+
+// Contacted complaints (visible to store only after admin reaches out)
+router.get(
+  '/complaints',
+  [
+    query('status').optional().isIn(Complaint.STATUSES).withMessage('Invalid status'),
+    query('page').optional().isInt({ min: 1 }),
+    query('limit').optional().isInt({ min: 1, max: 50 }),
+  ],
+  validate,
+  complaintController.businessList
+);
+router.get('/complaints/:complaintId', [param('complaintId').isMongoId()], validate, complaintController.getComplaintById);
+router.get('/complaints/:complaintId/images', [param('complaintId').isMongoId()], validate, complaintController.getImages);
+router.post(
+  '/complaints/:complaintId/messages',
+  [
+    param('complaintId').isMongoId(),
+    body('message').isString().bail().trim().isLength({ min: 1, max: 2000 }).withMessage('Message must be 1-2000 characters'),
+  ],
+  validate,
+  complaintController.postChatMessage
 );
 
 module.exports = router;

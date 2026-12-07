@@ -35,7 +35,8 @@ router.get(
   complaintController.getMyComplaints
 );
 
-router.get('/:complaintId/images', [param('complaintId').isMongoId()], validate, complaintController.getImages);
 router.get('/store/:businessId/orders', [param('businessId').isMongoId()], validate, complaintController.getStoreOrders);
+router.get('/:complaintId/images', [param('complaintId').isMongoId()], validate, complaintController.getImages);
+router.get('/:complaintId', [param('complaintId').isMongoId()], validate, complaintController.getComplaintById);
 
 module.exports = router;

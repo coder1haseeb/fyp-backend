@@ -24,7 +24,7 @@ const createReturn = async (req, res) => {
       return error(res, 404, 'Order not found', 'NOT_FOUND');
     }
 
-    if (order.status !== 'delivered') {
+    if (!['delivered', 'return_requested'].includes(order.status)) {
       return error(res, 400, 'Only delivered orders can be returned', 'INVALID_STATUS');
     }
 
@@ -33,6 +33,16 @@ const createReturn = async (req, res) => {
     if (!orderItem) {
       return error(res, 404, 'Product not found in order', 'NOT_FOUND');
     }
+
+    const existingReturn = await Return.findOne({
+      order: orderId,
+      'orderItem.productId': orderItem.product,
+      status: { $in: ['pending', 'approved'] },
+    });
+    if (existingReturn) {
+      return error(res, 409, 'A return request already exists for this item', 'RETURN_EXISTS');
+    }
+
     const product = await Product.findById(productId).select('name');
 
     // Generate return ID
@@ -56,6 +66,13 @@ const createReturn = async (req, res) => {
     });
 
     await returnRequest.save();
+
+    if (order.status !== 'return_requested') {
+      order.status = 'return_requested';
+      order.timeline = order.timeline || [];
+      order.timeline.push({ status: 'return_requested', timestamp: new Date() });
+      await order.save();
+    }
 
     // Notify business admin
     const business = await Business.findById(order.business).select('owner');

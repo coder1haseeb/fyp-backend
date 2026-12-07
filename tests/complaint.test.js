@@ -4,10 +4,26 @@ const Complaint = require('../models/Complaint');
 const Business = require('../models/Business');
 const Order = require('../models/Order');
 const Admin = require('../models/Admin');
+const BusinessOwner = require('../models/BusinessOwner');
 const Notification = require('../models/Notification');
+const mailer = require('../config/mailer');
 const mongoose = require('mongoose');
-const [A1, A2, CUST] = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
-const { createComplaint, adminUpdate, getImages } = require('../controllers/complaint.controller');
+const [A1, A2, CUST, BIZ, OWNER] = [
+  new mongoose.Types.ObjectId(),
+  new mongoose.Types.ObjectId(),
+  new mongoose.Types.ObjectId(),
+  new mongoose.Types.ObjectId(),
+  new mongoose.Types.ObjectId(),
+];
+const {
+  createComplaint,
+  adminUpdate,
+  getImages,
+  getComplaintById,
+  contactBusiness,
+  postChatMessage,
+  suspendStoreFromComplaint,
+} = require('../controllers/complaint.controller');
 
 const response = () => ({ status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
 const lean = (value) => ({ lean: async () => value });
@@ -108,4 +124,184 @@ test('admin update sets resolvedAt and notifies the customer', async t => {
   assert.equal(complaint.status, 'resolved');
   assert.ok(complaint.resolvedAt instanceof Date);
   assert.deepEqual(saved, ['Customer']);
+});
+
+test('admin update with rejected sets resolvedAt and notifies customer', async t => {
+  const complaint = {
+    status: 'in_review', adminNote: '', customer: CUST, complaintId: 'CMP-2', business: { storeName: 'Shop' },
+    save: t.mock.fn(async function () { return this; }),
+  };
+  t.mock.method(Complaint, 'findById', () => ({ populate: async () => complaint }));
+  const saved = [];
+  t.mock.method(Notification.prototype, 'save', async function () { saved.push(this.recipientModel); return this; });
+
+  const res = response();
+  await adminUpdate({ params: { complaintId: 'c2' }, body: { status: 'rejected', adminNote: 'Insufficient evidence' } }, res);
+  await new Promise(r => setImmediate(r));
+  assert.equal(res.code, 200);
+  assert.equal(complaint.status, 'rejected');
+  assert.ok(complaint.resolvedAt instanceof Date);
+  assert.deepEqual(saved, ['Customer']);
+});
+
+test('business owner cannot view complaint detail or screenshots until contacted, and customer contact is masked', async t => {
+  const mkChain = (doc) => ({
+    populate() { return this; },
+    lean: async () => doc,
+  });
+
+  // 1) Not contacted -> 404 for detail and images
+  t.mock.method(Complaint, 'findById', () => mkChain({
+    _id: 'c1',
+    customer: { _id: CUST, fullName: 'Ali Khan', email: 'ali@example.com', phone: '03001234567' },
+    business: { _id: BIZ, storeName: 'Shop', owner: OWNER },
+    businessContacted: false,
+    businessChat: [{ senderRole: 'super_admin', message: 'hi' }],
+  }));
+  let res = response();
+  await getComplaintById({ params: { complaintId: 'c1' }, user: { role: 'business_admin', userId: String(OWNER), businessId: String(BIZ) } }, res);
+  assert.equal(res.code, 404);
+
+  t.mock.method(Complaint, 'findById', () => ({ select: () => lean({ customer: CUST, business: BIZ, businessContacted: false, images: [PNG] }) }));
+  res = response();
+  await getImages({ params: { complaintId: 'c1' }, user: { role: 'business_admin', userId: String(OWNER), businessId: String(BIZ) } }, res);
+  assert.equal(res.code, 404);
+
+  // 2) Contacted -> 200 for business owner, email/phone masked
+  t.mock.method(Complaint, 'findById', () => mkChain({
+    _id: 'c1',
+    customer: { _id: CUST, fullName: 'Ali Khan', email: 'ali@example.com', phone: '03001234567' },
+    business: { _id: BIZ, storeName: 'Shop', owner: OWNER },
+    businessContacted: true,
+    businessChat: [{ senderRole: 'super_admin', message: 'Please explain' }],
+  }));
+  res = response();
+  await getComplaintById({ params: { complaintId: 'c1' }, user: { role: 'business_admin', userId: String(OWNER), businessId: String(BIZ) } }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.data.customer.fullName, 'Ali K.');
+  assert.equal(res.body.data.customer.email, undefined);
+  assert.equal(res.body.data.customer.phone, undefined);
+
+  // 3) Contacted -> 200 for business owner images
+  t.mock.method(Complaint, 'findById', () => ({ select: () => lean({ customer: CUST, business: BIZ, businessContacted: true, images: [PNG] }) }));
+  res = response();
+  await getImages({ params: { complaintId: 'c1' }, user: { role: 'business_admin', userId: String(OWNER), businessId: String(BIZ) } }, res);
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body.data.images, [PNG]);
+
+  // 4) Customer detail hides businessChat
+  t.mock.method(Complaint, 'findById', () => mkChain({
+    _id: 'c1',
+    customer: { _id: CUST, fullName: 'Ali Khan' },
+    business: { _id: BIZ, storeName: 'Shop', owner: OWNER },
+    businessContacted: true,
+    businessChat: [{ senderRole: 'super_admin', message: 'Internal' }],
+  }));
+  res = response();
+  await getComplaintById({ params: { complaintId: 'c1' }, user: { role: 'customer', userId: String(CUST) } }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.data.businessChat, undefined);
+  assert.equal(res.body.data.businessContacted, undefined);
+});
+
+test('contactBusiness enables visibility, moves open to in_review, notifies and emails owner', async t => {
+  const complaint = {
+    _id: 'c1',
+    complaintId: 'CMP-100',
+    subject: 'Overcharging',
+    status: 'open',
+    business: BIZ,
+    businessContacted: false,
+    businessChat: [],
+    save: t.mock.fn(async function () { return this; }),
+  };
+  t.mock.method(Complaint, 'findById', async () => complaint);
+  t.mock.method(Business, 'findById', () => ({ select: () => lean({ _id: BIZ, storeName: 'Shop', owner: OWNER }) }));
+  t.mock.method(BusinessOwner, 'findById', () => ({ select: () => lean({ _id: OWNER, fullName: 'Bilal', email: 'owner@example.com' }) }));
+  const notifs = [];
+  t.mock.method(Notification.prototype, 'save', async function () { notifs.push(this); return this; });
+  const mailMock = t.mock.method(mailer, 'sendMail', async () => ({ messageId: 'm1' }));
+
+  const res = response();
+  await contactBusiness({ params: { complaintId: 'c1' }, body: { message: 'Please respond about this order.' } }, res);
+
+  assert.equal(res.code, 200);
+  assert.equal(complaint.businessContacted, true);
+  assert.ok(complaint.businessContactedAt instanceof Date);
+  assert.equal(complaint.status, 'in_review');
+  assert.equal(complaint.businessChat.length, 1);
+  assert.equal(complaint.businessChat[0].senderRole, 'super_admin');
+  assert.equal(notifs.length, 1);
+  assert.equal(notifs[0].recipientModel, 'BusinessOwner');
+  assert.equal(mailMock.mock.callCount(), 1);
+  assert.equal(mailMock.mock.calls[0].arguments[0], 'owner@example.com');
+});
+
+test('postChatMessage as business_admin appends reply and notifies admins', async t => {
+  const complaint = {
+    _id: 'c1',
+    complaintId: 'CMP-100',
+    business: BIZ,
+    businessContacted: true,
+    businessChat: [],
+    save: t.mock.fn(async function () { return this; }),
+  };
+  t.mock.method(Complaint, 'findById', async () => complaint);
+  t.mock.method(Business, 'findById', () => ({ select: () => lean({ _id: BIZ, storeName: 'Shop' }) }));
+  t.mock.method(Admin, 'find', () => ({ select: () => lean([{ _id: A1 }]) }));
+  const notifs = [];
+  t.mock.method(Notification.prototype, 'save', async function () { notifs.push(this); return this; });
+
+  const res = response();
+  await postChatMessage({
+    params: { complaintId: 'c1' },
+    user: { role: 'business_admin', userId: String(OWNER), businessId: String(BIZ) },
+    body: { message: 'We refunded the customer.' },
+  }, res);
+
+  assert.equal(res.code, 201);
+  assert.equal(complaint.businessChat.length, 1);
+  assert.equal(complaint.businessChat[0].senderRole, 'business_admin');
+  assert.equal(notifs.length, 1);
+  assert.equal(notifs[0].recipientModel, 'Admin');
+});
+
+test('suspendStoreFromComplaint deactivates store, resolves complaint, notifies and emails owner', async t => {
+  const complaint = {
+    _id: 'c1',
+    complaintId: 'CMP-200',
+    customer: CUST,
+    business: BIZ,
+    status: 'in_review',
+    storeSuspendedByComplaint: false,
+    save: t.mock.fn(async function () { return this; }),
+  };
+  const business = {
+    _id: BIZ,
+    storeName: 'Bad Store',
+    owner: OWNER,
+    isActive: true,
+    save: t.mock.fn(async function () { return this; }),
+  };
+  t.mock.method(Complaint, 'findById', async () => complaint);
+  t.mock.method(Business, 'findById', async () => business);
+  t.mock.method(BusinessOwner, 'findById', () => ({ select: () => lean({ _id: OWNER, fullName: 'Bilal', email: 'owner@example.com' }) }));
+  const notifs = [];
+  t.mock.method(Notification.prototype, 'save', async function () { notifs.push(this.recipientModel); return this; });
+  const mailMock = t.mock.method(mailer, 'sendMail', async () => ({ messageId: 'm2' }));
+
+  const res = response();
+  await suspendStoreFromComplaint({
+    params: { complaintId: 'c1' },
+    body: { reason: 'Repeated fraud reports', adminNote: 'Store suspended.' },
+  }, res);
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(res.code, 200);
+  assert.equal(business.isActive, false);
+  assert.equal(complaint.storeSuspendedByComplaint, true);
+  assert.equal(complaint.status, 'resolved');
+  assert.equal(complaint.adminNote, 'Store suspended.');
+  assert.equal(mailMock.mock.callCount(), 1);
+  assert.deepEqual(notifs.sort(), ['BusinessOwner', 'Customer']);
 });

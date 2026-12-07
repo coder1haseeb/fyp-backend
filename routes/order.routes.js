@@ -35,7 +35,7 @@ router.get(
   [
     query('status')
       .optional()
-      .isIn(['pending', 'confirmed', 'processing', 'ready', 'delivered', 'cancelled'])
+      .isIn(['pending', 'confirmed', 'processing', 'ready', 'delivered', 'return_requested', 'returned', 'cancelled'])
       .withMessage('Invalid status'),
     query('page').optional().isInt({ min: 1 }).withMessage('Page must be positive'),
     query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be 1-50'),
