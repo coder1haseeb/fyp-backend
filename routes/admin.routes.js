@@ -30,11 +30,28 @@ router.post('/recommendations/train', (req, res) => {
     message: result.started ? 'Recommendation training started.' : 'Recommendation training is already running.' });
 });
 
+// Complaints
+const Complaint = require('../models/Complaint');
+const complaintController = require('../controllers/complaint.controller');
+router.get('/complaints', [
+  query('status').optional().isIn(Complaint.STATUSES),
+  query('businessId').optional().isMongoId(),
+  query('page').optional().isInt({ min: 1 }),
+  query('limit').optional().isInt({ min: 1, max: 50 }),
+], validate, complaintController.adminList);
+router.get('/complaints/:complaintId/images', [param('complaintId').isMongoId()], validate, complaintController.getImages);
+router.put('/complaints/:complaintId', [
+  param('complaintId').isMongoId(),
+  body('status').optional().isIn(Complaint.STATUSES),
+  body('adminNote').optional().isString().isLength({ max: 2000 }),
+], validate, complaintController.adminUpdate);
+
 // Business management
 router.get(
   '/businesses',
   [
     query('approvalStatus').optional().isIn(['pending', 'approved', 'rejected']).withMessage('Invalid status'),
+    query('lowRating').optional().isBoolean(),
     query('page').optional().isInt({ min: 1 }).withMessage('Page must be positive'),
     query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be 1-50'),
   ],

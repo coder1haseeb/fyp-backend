@@ -18,7 +18,7 @@ const getNearbyStores = async (req, res) => {
         query: { approvalStatus: 'approved', isActive: true },
       } },
       { $limit: limit },
-      { $project: { storeName: 1, category: 1, description: 1, logo: 1, coverImage: 1, address: 1, city: 1, location: 1, rating: 1, distanceKm: { $round: [{ $divide: ['$distanceMeters', 1000] }, 2] } } },
+      { $project: { storeName: 1, category: 1, description: 1, logo: 1, coverImage: 1, address: 1, city: 1, location: 1, rating: 1, totalReviews: 1, distanceKm: { $round: [{ $divide: ['$distanceMeters', 1000] }, 2] } } },
     ]);
     return success(res, 200, 'Nearby stores retrieved', { stores });
   } catch (err) {

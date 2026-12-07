@@ -30,11 +30,16 @@ const getDashboard = async (req, res) => {
 // Get Businesses (for review)
 const getBusinesses = async (req, res) => {
   try {
-    const { approvalStatus, page = 1, limit = 10, search } = req.query;
+    const { approvalStatus, page = 1, limit = 10, search, lowRating } = req.query;
     const skip = (page - 1) * limit;
 
     const query = {};
     if (approvalStatus) query.approvalStatus = approvalStatus;
+    if (lowRating === 'true') {
+      query.approvalStatus = 'approved';
+      query.totalReviews = { $gt: 0 };
+      query.rating = { $lt: 2 };
+    }
     if (search) {
       query.$or = [{ storeName: { $regex: search, $options: 'i' } }];
     }
@@ -43,7 +48,7 @@ const getBusinesses = async (req, res) => {
     const businesses = await Business.find(query)
       .populate('owner', 'fullName email phone')
       .populate('category', 'name')
-      .sort({ createdAt: -1 })
+      .sort(lowRating === 'true' ? { rating: 1, totalReviews: -1 } : { createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit))
       .lean();

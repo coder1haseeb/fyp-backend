@@ -8,7 +8,7 @@ const getProductById = async (req, res) => {
     const { productId } = req.params;
 
     const product = await Product.findById(productId)
-      .populate('business', 'storeName logo city rating phone approvalStatus isActive')
+      .populate('business', 'storeName logo city rating totalReviews phone approvalStatus isActive')
       .lean();
 
     if (!product || product.status !== 'active' || !product.business ||

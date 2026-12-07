@@ -14,7 +14,7 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['order_update', 'low_stock', 'approval', 'system', 'return'],
+      enum: ['order_update', 'low_stock', 'approval', 'system', 'return', 'complaint'],
       required: true,
     },
     title: {

@@ -40,6 +40,8 @@ const productSchema = new mongoose.Schema(
       ref: 'Business',
       required: [true, 'Business is required'],
     },
+    rating: { type: Number, default: 0, min: 0, max: 5 },
+    totalReviews: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

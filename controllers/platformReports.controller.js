@@ -120,6 +120,7 @@ const getTopStores = async (req, res) => {
           city: '$business.city',
           logo: '$business.logo',
           rating: '$business.rating',
+          totalReviews: '$business.totalReviews',
           ordersCount: 1,
         },
       },
