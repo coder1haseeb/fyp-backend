@@ -9,9 +9,20 @@ const validate = require('../middleware/validate');
 const recommendationTraining = require('../utils/recommendationTraining');
 const adminRecommendation = require('../controllers/adminRecommendation.controller');
 const personalization = require('../controllers/adminPersonalization.controller');
+const adminPassword = require('../controllers/adminPassword.controller');
 
 // All routes require super_admin auth
 router.use(auth, authorize('super_admin'));
+
+for (const [path, id] of [['users/:userId/password', 'userId'], ['businesses/:businessId/password', 'businessId']]) {
+  router.put(`/${path}`, [
+    param(id).isMongoId(),
+    body('password').isString().bail().isLength({ min: 6, max: 72 })
+      .withMessage('Password must be 6–72 characters')
+      .custom(value => Buffer.byteLength(value, 'utf8') <= 72)
+      .withMessage('Password must not exceed 72 bytes'),
+  ], validate, adminPassword.resetPassword);
+}
 
 // Dashboard
 router.get('/dashboard', adminController.getDashboard);
